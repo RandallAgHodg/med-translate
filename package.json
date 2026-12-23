@@ -1,0 +1,26 @@
+{
+  "name": "med-translate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ultra-fast offline-capable medical dictionary with phonetic breakdown, pronunciation audio, and typo/mishearing-tolerant search for interpreters.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "deploy": "npm run build && wrangler deploy",
+    "preview": "vite preview --port 4173",
+    "data:ingest": "node pipeline/ingest.mjs",
+    "data:ingest:es": "node pipeline/ingest-spanish.mjs",
+    "data:build": "node pipeline/build-dictionary.mjs",
+    "data:all": "node pipeline/ingest.mjs && node pipeline/ingest-spanish.mjs && node pipeline/build-dictionary.mjs",
+    "data:audio": "node pipeline/generate-audio.mjs",
+    "bench": "node scripts/benchmark.mjs",
+    "test": "node --test scripts/search.test.mjs"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "wrangler": "^4.177.0"
+  }
+}

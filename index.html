@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MedTranslate — Instant Medical Dictionary for Interpreters</title>
+    <meta
+      name="description"
+      content="Ultra-fast offline-capable medical dictionary for interpreters & translators. Phonetic syllable breakdowns, spoken audio pronunciation, and typo/mishearing-tolerant search across 52,000+ clinical terms, medications, procedures, and abbreviations."
+    />
+    <meta name="theme-color" content="#0f766e" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- Top Header & Search Bar -->
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="brand-row">
+            <div class="brand">
+              <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28" />
+              <div>
+                <h1 class="brand-title">MedTranslate</h1>
+                <span class="brand-sub">Interpreter Medical Reference</span>
+              </div>
+            </div>
+
+            <div class="header-actions">
+              <div id="status-pill" class="status-pill" aria-live="polite">
+                <span class="status-dot loading" id="status-dot"></span>
+                <span id="status-text">Loading index…</span>
+              </div>
+              <button
+                id="sources-btn"
+                type="button"
+                class="icon-btn"
+                title="Data sources, licenses & keyboard shortcuts"
+                aria-label="About data sources and shortcuts"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 16v-4" />
+                  <path d="M12 8h.01" />
+                </svg>
+              </button>
+              <button
+                id="theme-btn"
+                type="button"
+                class="icon-btn"
+                title="Toggle dark / light mode"
+                aria-label="Toggle dark mode"
+              >
+                <svg id="theme-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Instant Search Input -->
+          <div class="search-box-wrap">
+            <label for="search-input" class="sr-only">Search medical terms, drugs, abbreviations, or type how it sounded</label>
+            <div class="search-box">
+              <svg class="search-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                id="search-input"
+                type="search"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                autofocus
+                placeholder="Search in English or Spanish, abbreviation, or how it sounded (e.g. &quot;new monia&quot;, &quot;kole sis tectomy&quot;, &quot;derrame cerebral&quot;, &quot;q.i.d.&quot;)…"
+                aria-controls="results-list"
+                aria-autocomplete="list"
+              />
+              <span id="latency-badge" class="latency-badge" title="In-browser search latency"></span>
+              <button id="clear-btn" type="button" class="clear-btn hidden" title="Clear search (Esc)" aria-label="Clear search">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+              <kbd class="shortcut-hint" title="Press / to focus search">/</kbd>
+            </div>
+          </div>
+
+          <!-- Category Filters + Quick Mishearing Examples -->
+          <div class="filter-bar">
+            <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Filter by category">
+              <button class="cat-tab active" data-cat="all" role="tab" aria-selected="true">All</button>
+              <button class="cat-tab" data-cat="condition" role="tab" aria-selected="false">Conditions</button>
+              <button class="cat-tab" data-cat="drug" role="tab" aria-selected="false">Medications</button>
+              <button class="cat-tab" data-cat="procedure" role="tab" aria-selected="false">Procedures</button>
+              <button class="cat-tab" data-cat="abbreviation" role="tab" aria-selected="false">Abbreviations</button>
+              <button class="cat-tab" data-cat="anatomy" role="tab" aria-selected="false">Anatomy</button>
+              <button class="cat-tab" data-cat="device" role="tab" aria-selected="false">Devices</button>
+            </div>
+
+            <div class="kbd-legend" aria-hidden="true">
+              <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+              <span><kbd>Ctrl</kbd>+<kbd>Space</kbd> Pronounce</span>
+              <span><kbd>Esc</kbd> Clear</span>
+            </div>
+          </div>
+
+          <!-- Recent / Pinned Session Bar -->
+          <div id="session-bar" class="session-bar hidden"></div>
+        </div>
+      </header>
+
+      <!-- Main Split Workspace -->
+      <main class="workspace">
+        <!-- Left Pane: Ranked Suggestions -->
+        <section class="results-pane" aria-label="Search suggestions">
+          <div id="did-you-mean" class="did-you-mean hidden"></div>
+          <div id="try-examples" class="try-examples">
+            <span class="try-label">Try misheard or misspelled:</span>
+            <button type="button" class="example-chip" data-q="new monia">new monia</button>
+            <button type="button" class="example-chip" data-q="kole sis tectomy">kole sis tectomy</button>
+            <button type="button" class="example-chip" data-q="sore eye a sis">sore eye a sis</button>
+            <button type="button" class="example-chip" data-q="zero stomia">zero stomia</button>
+            <button type="button" class="example-chip" data-q="an a fill axis">an a fill axis</button>
+            <button type="button" class="example-chip" data-q="q.i.d.">q.i.d.</button>
+            <button type="button" class="example-chip" data-q="elikwis">elikwis</button>
+            <button type="button" class="example-chip" data-q="derrame cerebral">derrame cerebral</button>
+          </div>
+          <div class="results-header">
+            <span id="results-count" class="results-count">Common clinical terms</span>
+          </div>
+          <ul id="results-list" class="results-list" role="listbox" aria-label="Matching medical terms"></ul>
+        </section>
+
+        <!-- Right Pane: Full Term Detail, Pronunciation & Similar Terms -->
+        <section id="detail-pane" class="detail-pane" aria-label="Term details" aria-live="polite">
+          <div id="detail-content" class="detail-content">
+            <div class="empty-detail">
+              <div class="empty-icon">🩺</div>
+              <h2>Ready for live interpretation</h2>
+              <p>Start typing any medical term, medication, abbreviation, or phonetic approximation to inspect its meaning, syllable breakdown, and pronunciation audio.</p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Modal: Report Pronunciation / Definition Issue -->
+    <dialog id="report-dialog" class="modal-dialog" aria-labelledby="report-title">
+      <form id="report-form" method="dialog" class="modal-card">
+        <div class="modal-header">
+          <h3 id="report-title">Report pronunciation or definition issue</h3>
+          <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-term-preview">Entry: <strong id="report-term-label"></strong></p>
+          <label class="field-label">
+            Issue type
+            <select id="report-kind" required>
+              <option value="pronunciation">Incorrect syllable breakdown or audio</option>
+              <option value="definition">Inaccurate or unclear definition</option>
+              <option value="missing_alias">Missing synonym, brand name, or abbreviation</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Suggested correction or note
+            <textarea id="report-note" rows="3" required placeholder="e.g. Correct syllable stress or preferred clinical meaning…"></textarea>
+          </label>
+          <p id="report-status" class="report-status hidden"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal>Cancel</button>
+          <button type="submit" class="btn-primary">Submit report</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Modal: Data Sources, Licenses & Keyboard Shortcuts -->
+    <dialog id="sources-dialog" class="modal-dialog" aria-labelledby="sources-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="sources-title">MedTranslate — Sources, Licenses & Shortcuts</h3>
+          <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+        </div>
+        <div class="modal-body" id="sources-body">
+          <p class="modal-desc">
+            All search runs 100% locally in your browser with offline caching so lookups remain instantaneous even on poor hospital Wi-Fi.
+          </p>
+          <div id="sources-list" class="sources-list"></div>
+          <h4 class="modal-subheading">Keyboard Shortcuts</h4>
+          <ul class="shortcuts-list">
+            <li><kbd>/</kbd> Focus and select search box</li>
+            <li><kbd>↑</kbd> / <kbd>↓</kbd> Move through suggestions</li>
+            <li><kbd>Enter</kbd> Select term and focus details</li>
+            <li><kbd>Ctrl</kbd> + <kbd>Space</kbd> Play pronunciation (normal speed)</li>
+            <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> Play pronunciation slowly (0.68×)</li>
+            <li><kbd>Esc</kbd> Clear search and refocus input</li>
+          </ul>
+          <p class="disclaimer-note">
+            Medical reference tool for language access professionals. Verify clinical orders directly with the care team when patient safety is affected.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-primary" data-close-modal>Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "name": "MedTranslate — Fast Medical Dictionary for Interpreters",
+  "short_name": "MedTranslate",
+  "description": "Instant offline-capable medical dictionary with phonetic syllable breakdown, pronunciation audio, and typo/mishearing-tolerant search.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f9fb",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

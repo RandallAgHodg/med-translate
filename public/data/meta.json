@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-21T23:55:13.537Z",
+  "coreCount": 6500,
+  "fullCount": 52000,
+  "verifiedPronCount": 1163,
+  "esTotalCount": 11043,
+  "esVerifiedCount": 8902,
+  "shardCount": 208,
+  "shardSize": 250,
+  "audioBaseUrl": "",
+  "categoryCounts": {
+    "condition": 23446,
+    "drug": 12120,
+    "procedure": 8716,
+    "anatomy": 2171,
+    "abbreviation": 5240,
+    "device": 307,
+    "other": 0
+  },
+  "sources": [
+    {
+      "name": "NCI Thesaurus (NCIt)",
+      "license": "CC BY 4.0",
+      "count": 44112,
+      "url": "https://evs.nci.nih.gov/ftp1/NCI_Thesaurus/"
+    },
+    {
+      "name": "MedlinePlus Health Topics (NLM)",
+      "license": "Public Domain (NLM-authored text)",
+      "count": 1017,
+      "url": "https://medlineplus.gov/xml.html"
+    },
+    {
+      "name": "NLM RxTerms / RxNorm Prescribable",
+      "license": "Public Domain (NLM)",
+      "count": 6243,
+      "url": "https://clinicaltables.nlm.nih.gov/apidoc/rxterms/v3/doc.html"
+    },
+    {
+      "name": "NLM Clinical Conditions & Procedures",
+      "license": "Public Domain (NLM)",
+      "count": 2702,
+      "url": "https://clinicaltables.nlm.nih.gov/"
+    },
+    {
+      "name": "SPECIALIST Lexicon & Curated Clinical Abbreviations",
+      "license": "NLM Open License / Curated",
+      "count": 212,
+      "url": "https://lhncbc.nlm.nih.gov/LSG/Projects/lexicon/current/web/release/index.html"
+    },
+    {
+      "name": "Wikidata Clinical Spanish (NCIt / RxNorm / ICD-10)",
+      "license": "CC0 1.0 Public Domain",
+      "count": 11950,
+      "url": "https://www.wikidata.org/"
+    }
+  ]
+}
