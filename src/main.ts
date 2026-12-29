@@ -1,5 +1,8 @@
 import './ui/styles.css';
 import {
+  CALL_DOMAIN_LABELS,
+  CALL_DOMAIN_SHORT_LABELS,
+  type CallDomain,
   type DictionaryEntry,
   type DictionaryMeta,
   type EntryType,
@@ -9,8 +12,14 @@ import {
   type WorkerInMessage,
   type WorkerOutMessage
 } from './types.ts';
+import { CALL_PHRASES, DOMAIN_QUICK_EXAMPLES } from './data/call-phrases.ts';
 import { pronunciationAudio } from './audio/speech.ts';
-import { renderDetailCard, renderRelatedGrid, renderResultsList } from './ui/render.ts';
+import {
+  renderDetailCard,
+  renderPhrasesPanel,
+  renderRelatedGrid,
+  renderResultsList
+} from './ui/render.ts';
 import { initReportModal } from './ui/report-modal.ts';
 
 interface SessionRef {
@@ -23,6 +32,18 @@ const THEME_KEY = 'medtranslate_theme_v1';
 const PINNED_KEY = 'medtranslate_pinned_v1';
 const RECENT_KEY = 'medtranslate_recent_v1';
 const VOICE_KEY = 'medtranslate_voice_v1';
+const DOMAIN_KEY = 'medtranslate_call_domain_v1';
+
+const DOMAIN_SHORTCUT_ORDER: (CallDomain | 'all')[] = [
+  'all',
+  'medical',
+  'utilities',
+  'health_insurance',
+  'auto_insurance',
+  'welfare',
+  'court',
+  'emergency'
+];
 
 class MedTranslateApp {
   private worker: Worker;
@@ -31,10 +52,14 @@ class MedTranslateApp {
   private shardInFlight = new Map<number, Promise<Record<string, DictionaryEntry>>>();
 
   private currentQuery = '';
+  private currentDomain: CallDomain | 'all' = 'all';
+  private strictDomain = false;
   private currentCategory: EntryType | 'all' = 'all';
   private currentHits: SearchHit[] = [];
   private activeIndex = 0;
   private activeEntry: DictionaryEntry | null = null;
+  private phrasesViewOpen = false;
+  private phraseFilterQuery = '';
   private queryCounter = 0;
   private relatedCounter = 0;
   private currentTier: 'core' | 'full' = 'core';
@@ -51,11 +76,17 @@ class MedTranslateApp {
   private statusText = document.getElementById('status-text') as HTMLElement;
   private resultsList = document.getElementById('results-list') as HTMLUListElement;
   private resultsCount = document.getElementById('results-count') as HTMLElement;
+  private resultsPhrasesBtn = document.getElementById('results-phrases-btn') as HTMLButtonElement;
   private didYouMeanEl = document.getElementById('did-you-mean') as HTMLElement;
   private tryExamplesEl = document.getElementById('try-examples') as HTMLElement;
   private detailContent = document.getElementById('detail-content') as HTMLElement;
   private sessionBar = document.getElementById('session-bar') as HTMLElement;
+  private domainTabs = document.getElementById('domain-tabs') as HTMLElement;
+  private strictDomainBtn = document.getElementById('strict-domain-btn') as HTMLButtonElement;
+  private strictDomainLabel = document.getElementById('strict-domain-label') as HTMLElement;
+  private categoryRow = document.getElementById('category-row') as HTMLElement;
   private categoryTabs = document.getElementById('category-tabs') as HTMLElement;
+  private phrasesToggleBtn = document.getElementById('phrases-toggle-btn') as HTMLButtonElement;
   private themeBtn = document.getElementById('theme-btn') as HTMLButtonElement;
   private sourcesBtn = document.getElementById('sources-btn') as HTMLButtonElement;
   private sourcesDialog = document.getElementById('sources-dialog') as HTMLDialogElement;
@@ -65,6 +96,8 @@ class MedTranslateApp {
 
   constructor() {
     this.loadPreferences();
+    this.syncDomainUI();
+    this.renderQuickExamples();
     this.bindUIEvents();
     this.registerServiceWorker();
 
@@ -97,6 +130,10 @@ class MedTranslateApp {
       } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
         document.documentElement.dataset.theme = 'dark';
       }
+      const savedDomain = sessionStorage.getItem(DOMAIN_KEY) as CallDomain | 'all' | null;
+      if (savedDomain && DOMAIN_SHORTCUT_ORDER.includes(savedDomain)) {
+        this.currentDomain = savedDomain;
+      }
       this.pinned = JSON.parse(localStorage.getItem(PINNED_KEY) || '[]');
       this.recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
       this.preferredVoiceURI = localStorage.getItem(VOICE_KEY) || '';
@@ -124,10 +161,15 @@ class MedTranslateApp {
       if (!res.ok) return;
       this.meta = (await res.json()) as DictionaryMeta;
       this.updateCategoryCounts();
+      this.updateDomainCounts();
       this.populateSourcesModal();
     } catch {
       // Optional metadata
     }
+  }
+
+  private formatCount(count: number): string {
+    return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
   }
 
   private updateCategoryCounts(): void {
@@ -140,7 +182,23 @@ class MedTranslateApp {
       if (count > 0) {
         const span = document.createElement('span');
         span.className = 'tab-count';
-        span.textContent = count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
+        span.textContent = this.formatCount(count);
+        btn.appendChild(span);
+      }
+    });
+  }
+
+  private updateDomainCounts(): void {
+    if (!this.meta?.domainCounts) return;
+    this.domainTabs.querySelectorAll<HTMLButtonElement>('.domain-tab').forEach((btn) => {
+      const dm = btn.dataset.domain as CallDomain | 'all';
+      const count = dm === 'all' ? this.meta!.fullCount : this.meta!.domainCounts![dm] ?? 0;
+      const existing = btn.querySelector('.tab-count');
+      if (existing) existing.remove();
+      if (count > 0) {
+        const span = document.createElement('span');
+        span.className = 'tab-count';
+        span.textContent = this.formatCount(count);
         btn.appendChild(span);
       }
     });
@@ -185,12 +243,122 @@ class MedTranslateApp {
     }
 
     if (msg.type === 'relatedResults') {
-      if (msg.queryId !== this.relatedCounter) return;
+      if (msg.queryId !== this.relatedCounter || this.phrasesViewOpen) return;
       const grid = document.getElementById('related-grid');
       if (grid) {
         renderRelatedGrid(grid, msg.hits, (hit) => void this.openEntryByRef(hit.id, hit.shard, hit.term));
       }
     }
+  }
+
+  private setCallDomain(domain: CallDomain | 'all'): void {
+    this.currentDomain = domain;
+    if (domain === 'all') {
+      this.strictDomain = false;
+    } else if (domain !== 'medical') {
+      this.currentCategory = 'all';
+      this.syncCategoryTabUI();
+    }
+    try {
+      sessionStorage.setItem(DOMAIN_KEY, domain);
+    } catch {
+      // ignore
+    }
+    this.syncDomainUI();
+    this.renderQuickExamples();
+    if (this.phrasesViewOpen) {
+      this.renderActivePhrasesPanel();
+    }
+    this.runSearch(this.currentQuery);
+  }
+
+  private syncDomainUI(): void {
+    this.domainTabs.querySelectorAll<HTMLButtonElement>('.domain-tab').forEach((btn) => {
+      const isAct = btn.dataset.domain === this.currentDomain;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+
+    const showMedicalSubCats = this.currentDomain === 'all' || this.currentDomain === 'medical';
+    this.categoryRow.classList.toggle('hidden', !showMedicalSubCats);
+
+    const isSpecificDomain = this.currentDomain !== 'all';
+    this.strictDomainBtn.classList.toggle('hidden', !isSpecificDomain);
+    this.strictDomainBtn.classList.toggle('active', this.strictDomain);
+    this.strictDomainBtn.setAttribute('aria-pressed', this.strictDomain ? 'true' : 'false');
+    if (isSpecificDomain) {
+      const shortLbl = CALL_DOMAIN_SHORT_LABELS[this.currentDomain as CallDomain];
+      this.strictDomainLabel.textContent = this.strictDomain ? `Only ${shortLbl}` : `Boosting ${shortLbl}`;
+      this.resultsPhrasesBtn.textContent = `${shortLbl} phrases →`;
+    } else {
+      this.resultsPhrasesBtn.textContent = 'Quick phrases →';
+    }
+  }
+
+  private renderQuickExamples(): void {
+    const chips = DOMAIN_QUICK_EXAMPLES[this.currentDomain] || DOMAIN_QUICK_EXAMPLES.all;
+    this.tryExamplesEl.textContent = '';
+
+    const lbl = document.createElement('span');
+    lbl.className = 'try-label';
+    lbl.textContent =
+      this.currentDomain === 'all'
+        ? 'Try misheard, Spanish, or call terms:'
+        : `${CALL_DOMAIN_SHORT_LABELS[this.currentDomain]} quick lookups:`;
+    this.tryExamplesEl.appendChild(lbl);
+
+    for (const q of chips) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'example-chip';
+      btn.dataset.q = q;
+      btn.textContent = q;
+      this.tryExamplesEl.appendChild(btn);
+    }
+  }
+
+  private togglePhrasesView(open?: boolean): void {
+    this.phrasesViewOpen = open ?? !this.phrasesViewOpen;
+    this.phrasesToggleBtn.classList.toggle('active', this.phrasesViewOpen);
+    this.phrasesToggleBtn.setAttribute('aria-pressed', this.phrasesViewOpen ? 'true' : 'false');
+
+    if (this.phrasesViewOpen) {
+      this.renderActivePhrasesPanel();
+    } else if (this.activeEntry) {
+      void this.openEntryByRef(this.activeEntry.id, this.activeEntry.shard, this.activeEntry.term, false);
+    } else if (this.currentHits.length > 0) {
+      void this.showHitDetail(this.currentHits[0], false);
+    }
+  }
+
+  private renderActivePhrasesPanel(): void {
+    renderPhrasesPanel(
+      this.detailContent,
+      this.currentDomain,
+      CALL_PHRASES,
+      this.phraseFilterQuery,
+      Boolean(this.activeEntry),
+      {
+        onSelectDomain: (dm) => {
+          this.setCallDomain(dm);
+        },
+        onFilterChange: (q) => {
+          this.phraseFilterQuery = q;
+          this.renderActivePhrasesPanel();
+          const input = this.detailContent.querySelector<HTMLInputElement>('.phrase-filter-input');
+          if (input) {
+            input.focus();
+            input.setSelectionRange(q.length, q.length);
+          }
+        },
+        onPlayText: (text, lang) => {
+          void pronunciationAudio.play({ term: text, lang, rate: lang === 'es' ? 0.96 : 0.98 });
+        },
+        onClose: () => {
+          this.togglePhrasesView(false);
+        }
+      }
+    );
   }
 
   private runSearch(query: string): void {
@@ -205,7 +373,9 @@ class MedTranslateApp {
       queryId,
       query,
       category: this.currentCategory,
-      limit: 25
+      domain: this.currentDomain,
+      strictDomain: this.strictDomain,
+      limit: 30
     });
   }
 
@@ -245,7 +415,13 @@ class MedTranslateApp {
 
     // Header summary
     if (!res.query.trim()) {
-      this.resultsCount.textContent = `Top clinical terms (${res.totalIndexed.toLocaleString()} indexed)`;
+      if (this.currentDomain !== 'all') {
+        const dCount = this.meta?.domainCounts?.[this.currentDomain];
+        const countStr = dCount ? ` (${dCount.toLocaleString()} terms)` : '';
+        this.resultsCount.textContent = `${CALL_DOMAIN_LABELS[this.currentDomain]}${countStr}`;
+      } else {
+        this.resultsCount.textContent = `Top interpreter terms (${res.totalIndexed.toLocaleString()} indexed)`;
+      }
     } else if (res.hits.length === 0) {
       this.resultsCount.textContent = '0 matches';
     } else {
@@ -254,12 +430,19 @@ class MedTranslateApp {
     }
 
     renderResultsList(this.resultsList, this.currentHits, this.activeIndex, res.query, {
-      onSelect: (idx) => this.selectIndex(idx, true),
+      onSelect: (idx) => {
+        if (this.phrasesViewOpen) {
+          this.phrasesViewOpen = false;
+          this.phrasesToggleBtn.classList.remove('active');
+          this.phrasesToggleBtn.setAttribute('aria-pressed', 'false');
+        }
+        this.selectIndex(idx, true);
+      },
       onQuickPlay: (hit) => this.playTermQuick(hit)
     });
 
-    // Auto-preview the top hit in the detail pane for zero-click interpreter speed!
-    if (this.currentHits.length > 0) {
+    // Auto-preview the top hit in the detail pane unless the user intentionally has Phrases open
+    if (!this.phrasesViewOpen && this.currentHits.length > 0) {
       void this.showHitDetail(this.currentHits[0], false);
     }
   }
@@ -323,6 +506,11 @@ class MedTranslateApp {
       if (!entry) return;
 
       this.activeEntry = entry;
+      if (this.phrasesViewOpen) {
+        this.phrasesViewOpen = false;
+        this.phrasesToggleBtn.classList.remove('active');
+        this.phrasesToggleBtn.setAttribute('aria-pressed', 'false');
+      }
       if (recordRecent) this.pushRecent({ id: entry.id, term: entry.term, shard: entry.shard });
 
       const isPinned = this.pinned.some((p) => p.id === entry.id);
@@ -339,6 +527,13 @@ class MedTranslateApp {
           onPlay: (e, rate) => this.playEntry(e, rate),
           onPlaySpanish: (esTerm) => {
             void pronunciationAudio.play({ term: esTerm, lang: 'es', rate: 0.95 });
+          },
+          onPlayText: (text, lang) => {
+            void pronunciationAudio.play({ term: text, lang, rate: lang === 'es' ? 0.95 : 0.98 });
+          },
+          onSelectDomain: (dm) => {
+            this.setCallDomain(dm);
+            this.searchInput.focus();
           },
           onJumpToTerm: (term) => {
             this.searchInput.value = term;
@@ -468,6 +663,11 @@ class MedTranslateApp {
   private bindUIEvents(): void {
     // Zero-debounce instant keystroke search!
     this.searchInput.addEventListener('input', () => {
+      if (this.phrasesViewOpen && this.searchInput.value.trim().length > 0) {
+        this.phrasesViewOpen = false;
+        this.phrasesToggleBtn.classList.remove('active');
+        this.phrasesToggleBtn.setAttribute('aria-pressed', 'false');
+      }
       this.runSearch(this.searchInput.value);
     });
 
@@ -477,7 +677,24 @@ class MedTranslateApp {
       this.searchInput.focus();
     });
 
-    // Category filter tabs
+    // Primary Call Mode tabs
+    this.domainTabs.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.domain-tab');
+      if (!btn) return;
+      const dm = (btn.dataset.domain as CallDomain | 'all') || 'all';
+      this.setCallDomain(dm);
+      this.searchInput.focus();
+    });
+
+    // Boost vs Strict domain filter toggle
+    this.strictDomainBtn.addEventListener('click', () => {
+      this.strictDomain = !this.strictDomain;
+      this.syncDomainUI();
+      this.runSearch(this.currentQuery);
+      this.searchInput.focus();
+    });
+
+    // Medical sub-category filter tabs
     this.categoryTabs.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.cat-tab');
       if (!btn) return;
@@ -487,10 +704,24 @@ class MedTranslateApp {
       this.searchInput.focus();
     });
 
-    // Quick mishearing demo chips
+    // Live Call Phrases toggle
+    this.phrasesToggleBtn.addEventListener('click', () => {
+      this.togglePhrasesView();
+    });
+
+    this.resultsPhrasesBtn.addEventListener('click', () => {
+      this.togglePhrasesView(true);
+    });
+
+    // Quick example lookup chips
     this.tryExamplesEl.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.example-chip');
       if (!btn || !btn.dataset.q) return;
+      if (this.phrasesViewOpen) {
+        this.phrasesViewOpen = false;
+        this.phrasesToggleBtn.classList.remove('active');
+        this.phrasesToggleBtn.setAttribute('aria-pressed', 'false');
+      }
       this.searchInput.value = btn.dataset.q;
       this.runSearch(btn.dataset.q);
       this.searchInput.focus();
@@ -519,16 +750,41 @@ class MedTranslateApp {
       const inModal = Boolean(target?.closest('dialog[open]'));
       if (inModal) return;
 
+      // Alt+1..8 -> Instant Call Mode switch
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '8') {
+        const idx = Number(e.key) - 1;
+        const dm = DOMAIN_SHORTCUT_ORDER[idx];
+        if (dm) {
+          e.preventDefault();
+          this.setCallDomain(dm);
+          this.searchInput.focus();
+        }
+        return;
+      }
+
+      // Alt+P -> Toggle Live Call Phrases panel
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        this.togglePhrasesView();
+        return;
+      }
+
       // "/" focuses and selects search bar from anywhere
-      if (e.key === '/' && target !== this.searchInput) {
+      if (e.key === '/' && target !== this.searchInput && !target?.classList.contains('phrase-filter-input')) {
         e.preventDefault();
         this.searchInput.focus();
         this.searchInput.select();
         return;
       }
 
-      // Esc clears search & refocuses immediately
+      // Esc clears search & refocuses immediately (or closes phrases view)
       if (e.key === 'Escape') {
+        if (this.phrasesViewOpen) {
+          e.preventDefault();
+          this.togglePhrasesView(false);
+          this.searchInput.focus();
+          return;
+        }
         if (this.searchInput.value) {
           e.preventDefault();
           this.searchInput.value = '';
@@ -538,7 +794,7 @@ class MedTranslateApp {
         return;
       }
 
-      // Ctrl+Space (normal) / Ctrl+Shift+Space (slow 0.7x) -> play active pronunciation immediately!
+      // Ctrl+Space (normal) / Ctrl+Shift+Space (slow 0.68x) -> play active pronunciation immediately!
       if (e.code === 'Space' && e.ctrlKey && this.activeEntry) {
         e.preventDefault();
         this.playEntry(this.activeEntry, e.shiftKey ? 0.68 : 1.0);
@@ -546,17 +802,19 @@ class MedTranslateApp {
       }
 
       // Arrow Up / Down navigate suggestions
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown' && !target?.classList.contains('phrase-filter-input')) {
         if (this.currentHits.length > 0) {
           e.preventDefault();
+          if (this.phrasesViewOpen) this.togglePhrasesView(false);
           this.selectIndex(Math.min(this.currentHits.length - 1, this.activeIndex + 1), false);
         }
         return;
       }
 
-      if (e.key === 'ArrowUp') {
+      if (e.key === 'ArrowUp' && !target?.classList.contains('phrase-filter-input')) {
         if (this.currentHits.length > 0) {
           e.preventDefault();
+          if (this.phrasesViewOpen) this.togglePhrasesView(false);
           this.selectIndex(Math.max(0, this.activeIndex - 1), false);
         }
         return;

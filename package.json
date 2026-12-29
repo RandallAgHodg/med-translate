@@ -1,6 +1,6 @@
 {
   "name": "med-translate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Ultra-fast offline-capable medical dictionary with phonetic breakdown, pronunciation audio, and typo/mishearing-tolerant search for interpreters.",
