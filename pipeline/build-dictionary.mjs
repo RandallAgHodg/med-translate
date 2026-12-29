@@ -14,6 +14,7 @@ import { createReadStream } from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
 import { CURATED_ABBREVIATIONS } from './curated-abbrevs.mjs';
+import { ALL_DOMAIN_VOCAB, EXISTING_ENTRY_ENRICHMENTS } from './domains/index.mjs';
 import { generatePronunciation } from './phonetics.mjs';
 import { VERIFIED_PRONUNCIATIONS } from './verified-pronunciations.mjs';
 import { resolveSpanishCounterpart } from './spanish-translator.mjs';
@@ -22,12 +23,46 @@ const RAW_DIR = path.resolve('.cache/raw');
 const OUT_DIR = path.resolve('public/data');
 const SHARD_DIR = path.join(OUT_DIR, 'shards');
 const SHARD_SIZE = 250;
-const CORE_LIMIT = 6500;
-const FULL_LIMIT = 52000;
+const CORE_LIMIT = 7500;
+const FULL_LIMIT = 53000;
 const AUDIO_BASE_URL = process.env.AUDIO_BASE_URL || '';
 
-const ENTRY_TYPES = ['condition', 'drug', 'procedure', 'anatomy', 'abbreviation', 'device', 'other'];
+const ENTRY_TYPES = [
+  'condition',
+  'drug',
+  'procedure',
+  'anatomy',
+  'abbreviation',
+  'device',
+  'other',
+  'clinical_admin',
+  'utility',
+  'health_insurance',
+  'auto_insurance',
+  'welfare',
+  'legal',
+  'emergency'
+];
 const TYPE_TO_CODE = Object.fromEntries(ENTRY_TYPES.map((t, i) => [t, i]));
+
+const CALL_DOMAINS = [
+  'medical',
+  'utilities',
+  'health_insurance',
+  'auto_insurance',
+  'welfare',
+  'court',
+  'emergency'
+];
+const DOMAIN_BITS = {
+  medical: 1,
+  utilities: 2,
+  health_insurance: 4,
+  auto_insurance: 8,
+  welfare: 16,
+  court: 32,
+  emergency: 64
+};
 
 function canonicalKey(str) {
   return (str || '')
@@ -168,6 +203,7 @@ class EntryRegistry {
     this.byKey = new Map(); // canonicalKey -> entry draft
     this.sourceCounts = {
       curated: 0,
+      interpreter_domains: 0,
       medlineplus: 0,
       nlm_conditions: 0,
       nlm_procedures: 0,
@@ -180,8 +216,12 @@ class EntryRegistry {
   upsert({
     term,
     type,
+    domains = [],
     definition = '',
     plainSummary = '',
+    exampleEn = '',
+    exampleEs = '',
+    interpreterNote = '',
     aliases = [],
     abbrevs = [],
     brands = [],
@@ -195,7 +235,8 @@ class EntryRegistry {
     explicitRespelling = '',
     explicitIpa = '',
     explicitVerified = false,
-    preferTermCase = false
+    preferTermCase = false,
+    preferCuratedMeta = false
   }) {
     const key = type === 'abbreviation' ? `abbr:${canonicalKey(term)}` : canonicalKey(term);
     if (!key || key === 'abbr:') return null;
@@ -205,8 +246,12 @@ class EntryRegistry {
       entry = {
         term: term.trim(),
         type,
+        domains: new Set(domains.length ? domains : ['medical']),
         definition: definition.trim(),
         plainSummary: plainSummary.trim(),
+        exampleEn: exampleEn.trim(),
+        exampleEs: exampleEs.trim(),
+        interpreterNote: interpreterNote.trim(),
         aliases: new Set(),
         abbrevs: new Set(),
         brands: new Set(),
@@ -227,25 +272,36 @@ class EntryRegistry {
         entry.term = term.trim();
       }
       if (freqRank > entry.freqRank) entry.freqRank = freqRank;
-      // Prefer richer authoritative definition (NCIt / curated) if existing is empty or generic RxTerms stub
+      // Prefer richer authoritative definition (NCIt / curated) if existing is empty or generic stub
       if (
         definition.trim().length > 20 &&
-        (!entry.definition || entry.definition.startsWith('Prescription or over-the-counter medication') || entry.definition.startsWith('Clinical condition'))
+        (preferCuratedMeta ||
+          !entry.definition ||
+          entry.definition.startsWith('Prescription or over-the-counter medication') ||
+          entry.definition.startsWith('Clinical condition'))
       ) {
         entry.definition = definition.trim();
       }
       if (plainSummary.trim().length > entry.plainSummary.length) {
         entry.plainSummary = plainSummary.trim();
       }
+      if (exampleEn.trim()) entry.exampleEn = exampleEn.trim();
+      if (exampleEs.trim()) entry.exampleEs = exampleEs.trim();
+      if (interpreterNote.trim()) entry.interpreterNote = interpreterNote.trim();
       if (sourceUrl && !entry.sourceUrl) entry.sourceUrl = sourceUrl;
-      if (esTerm && !entry.esTerm) entry.esTerm = esTerm;
+      if (esTerm && (!entry.esTerm || preferCuratedMeta)) entry.esTerm = esTerm;
       if (explicitVerified && explicitRespelling) {
         entry.explicitRespelling = explicitRespelling;
         entry.explicitIpa = explicitIpa;
         entry.explicitVerified = true;
       }
-      // Keep higher-priority type if merging
-      if (entry.type === 'other' && type !== 'other') entry.type = type;
+      // Keep higher-priority type if merging, or honor curated domain reclassification (e.g. Medicaid/Medicare)
+      if ((entry.type === 'other' && type !== 'other') || (preferCuratedMeta && type !== 'other')) {
+        entry.type = type;
+      }
+      for (const dm of domains) {
+        if (dm) entry.domains.add(dm);
+      }
     }
 
     const normSelf = canonicalKey(entry.term);
@@ -710,6 +766,43 @@ async function main() {
   await loadNCIt(registry);
   await loadSpecialistLRABR(registry);
 
+  // 2b. Load Curated Multi-Domain Interpreter Glossaries (Utilities, Health Ins., Auto Ins., Welfare, Courts, 911, Hospital Admin)
+  for (const item of ALL_DOMAIN_VOCAB) {
+    registry.upsert({
+      term: item.term,
+      type: item.type,
+      domains: item.domains,
+      definition: item.def,
+      exampleEn: item.exampleEn || '',
+      exampleEs: item.exampleEs || '',
+      interpreterNote: item.note || '',
+      aliases: item.aliases || [],
+      abbrevs: item.abbrevs || [],
+      expansions: item.expansions || [],
+      sources: ['Interpreter Call Glossary'],
+      esTerm: item.es || '',
+      freqRank: item.freqRank ?? 900,
+      explicitRespelling: item.respelling,
+      explicitIpa: item.ipa,
+      explicitVerified: Boolean(item.respelling),
+      preferTermCase: true,
+      preferCuratedMeta: true
+    });
+  }
+  registry.sourceCounts.interpreter_domains = ALL_DOMAIN_VOCAB.length;
+  console.log(`  ✓ Curated 7-domain interpreter entries loaded: ${ALL_DOMAIN_VOCAB.length}`);
+
+  // 2c. Enrich existing high-frequency clinical entries with cross-domain tags (911 / Auto / Health Ins. / Welfare)
+  let enrichedCount = 0;
+  for (const [k, patch] of Object.entries(EXISTING_ENTRY_ENRICHMENTS)) {
+    const existing = registry.byKey.get(k);
+    if (!existing) continue;
+    for (const dm of patch.domains || []) existing.domains.add(dm);
+    if (patch.es && !existing.esTerm) existing.esTerm = patch.es;
+    enrichedCount++;
+  }
+  console.log(`  ✓ Cross-domain clinical enrichments applied: ${enrichedCount}`);
+
   // Promote clean clinical abbreviations extracted from NCIt / MedlinePlus into dedicated abbreviation entries
   const promotedAbbrevs = new Map();
   for (const entry of registry.byKey.values()) {
@@ -724,7 +817,7 @@ async function main() {
       }
       let grp = promotedAbbrevs.get(ab);
       if (!grp) {
-        grp = { term: ab, expansions: new Set(), bestFreq: 0, sources: new Set() };
+        grp = { term: ab, expansions: new Set(), bestFreq: 0, sources: new Set(), domains: new Set() };
         promotedAbbrevs.set(ab, grp);
       }
       if (grp.expansions.size < 5) grp.expansions.add(entry.term);
@@ -732,16 +825,20 @@ async function main() {
       for (const s of entry.sources) {
         if (grp.sources.size < 3) grp.sources.add(s);
       }
+      for (const dm of entry.domains || []) {
+        grp.domains.add(dm);
+      }
     }
   }
   let promotedCount = 0;
   for (const grp of promotedAbbrevs.values()) {
-    if (grp.bestFreq < 220) continue; // Only promote abbreviations tied to clinically relevant entries
+    if (grp.bestFreq < 220) continue; // Only promote abbreviations tied to relevant entries
     const expList = Array.from(grp.expansions);
     registry.upsert({
       term: grp.term,
       type: 'abbreviation',
-      definition: `Clinical abbreviation for: ${expList.join('; ')}.`,
+      domains: Array.from(grp.domains),
+      definition: `Abbreviation for: ${expList.join('; ')}.`,
       expansions: expList,
       aliases: expList.slice(0, 4),
       sources: Array.from(grp.sources),
@@ -783,6 +880,7 @@ async function main() {
   await fs.mkdir(SHARD_DIR, { recursive: true });
 
   const categoryCounts = Object.fromEntries(ENTRY_TYPES.map((t) => [t, 0]));
+  const domainCounts = Object.fromEntries(CALL_DOMAINS.map((d) => [d, 0]));
   const fullCompactRows = [];
   const shards = new Map(); // shardNum -> DictionaryEntry[]
   let verifiedPronCount = 0;
@@ -795,6 +893,19 @@ async function main() {
     const shard = Math.floor(i / SHARD_SIZE);
     const typeCode = TYPE_TO_CODE[d.type] ?? TYPE_TO_CODE.other;
     categoryCounts[d.type] = (categoryCounts[d.type] || 0) + 1;
+
+    const domains = d.domains && d.domains.size > 0 ? Array.from(d.domains) : ['medical'];
+    let domainMask = 0;
+    for (const dm of domains) {
+      if (DOMAIN_BITS[dm]) {
+        domainMask |= DOMAIN_BITS[dm];
+        domainCounts[dm] = (domainCounts[dm] || 0) + 1;
+      }
+    }
+    if (domainMask === 0) {
+      domainMask = DOMAIN_BITS.medical;
+      domainCounts.medical++;
+    }
 
     let respelling = d.explicitRespelling;
     let ipa = d.explicitIpa;
@@ -831,8 +942,12 @@ async function main() {
       id,
       term: d.term,
       type: d.type,
-      definition: d.definition || d.plainSummary || `Medical term (${d.type}).`,
+      domains,
+      definition: d.definition || d.plainSummary || `Reference term (${d.type}).`,
       ...(d.plainSummary && d.plainSummary !== d.definition ? { plainSummary: d.plainSummary } : {}),
+      ...(d.exampleEn ? { exampleEn: d.exampleEn } : {}),
+      ...(d.exampleEs ? { exampleEs: d.exampleEs } : {}),
+      ...(d.interpreterNote ? { interpreterNote: d.interpreterNote } : {}),
       aliases,
       abbrevs,
       brands,
@@ -875,7 +990,8 @@ async function main() {
       aliases.slice(0, maxIndexAliases),
       abbrevs.slice(0, 4),
       brands.slice(0, 4),
-      esTerm
+      esTerm,
+      domainMask
     ]);
   }
 
@@ -917,7 +1033,7 @@ async function main() {
   ]);
 
   const meta = {
-    version: 1,
+    version: 2,
     generatedAt,
     coreCount: coreRows.length,
     fullCount: fullCompactRows.length,
@@ -928,7 +1044,14 @@ async function main() {
     shardSize: SHARD_SIZE,
     audioBaseUrl: AUDIO_BASE_URL,
     categoryCounts,
+    domainCounts,
     sources: [
+      {
+        name: 'Interpreter Call Glossaries (Medical Admin, Utilities, Health & Auto Ins., Welfare, Courts, 911)',
+        license: 'Curated Bilingual Interpreter Standard',
+        count: registry.sourceCounts.interpreter_domains,
+        url: ''
+      },
       {
         name: 'NCI Thesaurus (NCIt)',
         license: 'CC BY 4.0',
@@ -977,6 +1100,7 @@ async function main() {
   console.log(`  Verified pronunciations: ${verifiedPronCount.toLocaleString()}`);
   console.log(`  Spanish counterparts   : ${esTotalCount.toLocaleString()} total (${esVerifiedCount.toLocaleString()} verified, ${(esTotalCount - esVerifiedCount).toLocaleString()} INN/cognates)`);
   console.log('  Categories :', categoryCounts);
+  console.log('  Domains    :', domainCounts);
   console.log(`  Elapsed    : ${((performance.now() - t0) / 1000).toFixed(1)}s`);
 }
 

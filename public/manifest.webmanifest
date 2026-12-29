@@ -1,7 +1,7 @@
 {
-  "name": "MedTranslate — Fast Medical Dictionary for Interpreters",
+  "name": "MedTranslate — Fast Bilingual Interpreter Reference",
   "short_name": "MedTranslate",
-  "description": "Instant offline-capable medical dictionary with phonetic syllable breakdown, pronunciation audio, and typo/mishearing-tolerant search.",
+  "description": "Instant offline-capable English-Spanish interpreter dictionary & live call phrasebook for medical, utilities, health & auto insurance, welfare, courts, and 911 calls.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f7f9fb",
