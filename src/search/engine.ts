@@ -1,5 +1,7 @@
 import {
+  DOMAIN_BITS,
   ENTRY_TYPES,
+  type CallDomain,
   type CompactIndexRow,
   type EntryType,
   type MatchKind,
@@ -337,18 +339,22 @@ export class MedicalSearchEngine {
     rawQuery: string,
     category: EntryType | 'all' = 'all',
     limit = 25,
-    queryId = 0
+    queryId = 0,
+    domain: CallDomain | 'all' = 'all',
+    strictDomain = false
   ): SearchResponse {
     const t0 = performance.now();
     const trimmed = rawQuery.trim();
+    const catCode = category === 'all' ? -1 : ENTRY_TYPES.indexOf(category);
+    const domainBit = domain === 'all' ? 0 : DOMAIN_BITS[domain];
 
     if (!trimmed || this.rows.length === 0) {
-      // Return top clinically frequent entries when empty (filtered by category)
+      // Return top frequent entries when empty (filtered by call domain and category)
       const hits: SearchHit[] = [];
-      const catCode = category === 'all' ? -1 : ENTRY_TYPES.indexOf(category);
       for (let i = 0; i < this.rows.length && hits.length < limit; i++) {
         const row = this.rows[i];
         if (catCode !== -1 && row[2] !== catCode) continue;
+        if (domainBit !== 0 && ((row[13] ?? DOMAIN_BITS.medical) & domainBit) === 0) continue;
         hits.push(this.toHit(row, row[4], 'exact', row[1]));
       }
       return {
@@ -366,7 +372,6 @@ export class MedicalSearchEngine {
     const abbrevQ = normalizeAbbrev(trimmed);
     const phonNormQ = medicalPhoneticNorm(trimmed);
     const [phonKey1, phonKey2] = medicalPhoneticKeys(trimmed);
-    const catCode = category === 'all' ? -1 : ENTRY_TYPES.indexOf(category);
 
     // Track best score & match metadata per entryIdx
     const bestScore = new Map<number, number>();
@@ -374,9 +379,17 @@ export class MedicalSearchEngine {
     const bestMatchedText = new Map<number, string>();
 
     const recordHit = (entryIdx: number, score: number, kind: MatchKind, matchedText: string) => {
-      if (catCode !== -1 && this.rows[entryIdx][2] !== catCode) return;
-      const freqBoost = this.rows[entryIdx][4] * 0.28;
-      const total = score + freqBoost;
+      const row = this.rows[entryIdx];
+      if (catCode !== -1 && row[2] !== catCode) return;
+      const rowMask = row[13] ?? DOMAIN_BITS.medical;
+      const inDomain = domainBit !== 0 && (rowMask & domainBit) !== 0;
+      if (domainBit !== 0 && strictDomain && !inDomain) return;
+
+      const freqBoost = row[4] * 0.28;
+      // Context priority boost: when in a specific Call Mode (e.g. Courts, Auto Ins., 911),
+      // terms belonging to that call type rank first while cross-domain lookups still remain reachable!
+      const domainBoost = inDomain ? 240 : 0;
+      const total = score + freqBoost + domainBoost;
       const prev = bestScore.get(entryIdx);
       if (prev === undefined || total > prev) {
         bestScore.set(entryIdx, total);
@@ -562,15 +575,19 @@ export class MedicalSearchEngine {
         }
       }
 
-      // Filter and select top ~160 trigram candidates for exact Damerau-Levenshtein re-ranking
+      // Filter and select top ~180 trigram candidates for exact Damerau-Levenshtein re-ranking
       const minThreshold = compactQ.length <= 4 ? 10 : compactQ.length <= 7 ? 20 : 30;
       const topCands: { idx: number; raw: number }[] = [];
       for (let i = 0; i < this.candTouchedLen; i++) {
         const idx = this.candTouched[i];
-        if (catCode !== -1 && this.rows[idx][2] !== catCode) continue;
+        const row = this.rows[idx];
+        if (catCode !== -1 && row[2] !== catCode) continue;
+        const rowMask = row[13] ?? DOMAIN_BITS.medical;
+        const inDomain = domainBit !== 0 && (rowMask & domainBit) !== 0;
+        if (domainBit !== 0 && strictDomain && !inDomain) continue;
         const w = this.candScore[idx];
         if (w >= minThreshold) {
-          topCands.push({ idx, raw: w + (this.rows[idx][4] >> 4) });
+          topCands.push({ idx, raw: w + (row[4] >> 4) + (inDomain ? 14 : 0) });
         }
       }
 
@@ -791,6 +808,7 @@ export class MedicalSearchEngine {
       id: row[0],
       term: row[1],
       type: ENTRY_TYPES[row[2]] || 'other',
+      domainMask: row[13] ?? DOMAIN_BITS.medical,
       shard: row[3],
       freqRank: row[4],
       respelling: row[5],

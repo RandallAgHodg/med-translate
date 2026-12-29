@@ -7,8 +7,8 @@
  *  - Detail shards & optional R2 pronunciation MP3s (cache-first on demand)
  */
 
-const CACHE_NAME = 'medtranslate-v2';
-const DATA_CACHE = 'medtranslate-data-v2';
+const CACHE_NAME = 'medtranslate-v3';
+const DATA_CACHE = 'medtranslate-data-v3';
 
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg', './data/meta.json', './data/core-index.json'];
 

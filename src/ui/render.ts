@@ -1,10 +1,15 @@
 import {
+  CALL_DOMAINS,
+  CALL_DOMAIN_LABELS,
+  CALL_DOMAIN_SHORT_LABELS,
   ENTRY_TYPE_LABELS,
+  type CallDomain,
   type DictionaryEntry,
   type MatchKind,
   type RelatedHit,
   type SearchHit
 } from '../types.ts';
+import type { CallPhrase } from '../data/call-phrases.ts';
 
 const MATCH_LABELS: Record<MatchKind, string> = {
   exact: 'Exact',
@@ -136,7 +141,7 @@ export function renderResultsList(
       el(
         'p',
         undefined,
-        'Try typing how the word sounded (even broken into syllables like "new monia" or "kole sis tectomy"), or switch category filter to All.'
+        'Try typing how the word sounded (e.g. "new monia", "suh peena", "sub ro gay shun"), switch Call Mode to All Calls, or turn off strict domain filtering.'
       )
     );
     listEl.appendChild(empty);
@@ -227,6 +232,8 @@ export function renderResultsList(
 export interface RenderDetailCallbacks {
   onPlay: (entry: DictionaryEntry, rate: number) => void;
   onPlaySpanish: (esTerm: string) => void;
+  onPlayText: (text: string, lang: 'en' | 'es') => void;
+  onSelectDomain: (domain: CallDomain) => void;
   onJumpToTerm: (term: string) => void;
   onJumpToRelated: (hit: RelatedHit) => void;
   onTogglePin: (entry: DictionaryEntry) => void;
@@ -280,6 +287,16 @@ export function renderDetailCard(
 
   const badges = el('div', 'detail-badges');
   badges.appendChild(el('span', `badge badge-${entry.type}`, ENTRY_TYPE_LABELS[entry.type]));
+
+  if (entry.domains && entry.domains.length > 0) {
+    for (const dm of entry.domains) {
+      const dmBtn = el('button', `domain-pill domain-pill-${dm}`, CALL_DOMAIN_SHORT_LABELS[dm]);
+      dmBtn.type = 'button';
+      dmBtn.title = `Switch Call Mode to ${CALL_DOMAIN_LABELS[dm]}`;
+      dmBtn.addEventListener('click', () => callbacks.onSelectDomain(dm));
+      badges.appendChild(dmBtn);
+    }
+  }
 
   if (entry.icd10 && entry.icd10.length > 0) {
     for (const code of entry.icd10) {
@@ -433,11 +450,70 @@ export function renderDetailCard(
     body.appendChild(sec);
   }
 
-  // Primary Clinical Definition
+  // Primary Definition
   const defSec = el('section');
   defSec.appendChild(el('h3', 'section-heading', 'Meaning'));
   defSec.appendChild(el('p', 'definition-text', entry.definition));
   body.appendChild(defSec);
+
+  // Interpreter Disambiguation / False-Friend Note
+  if (entry.interpreterNote) {
+    const noteBox = el('section', 'interpreter-note-box');
+    noteBox.appendChild(el('h3', 'section-heading', 'Interpreter note & disambiguation'));
+    noteBox.appendChild(el('p', 'interpreter-note-text', entry.interpreterNote));
+    body.appendChild(noteBox);
+  }
+
+  // Bilingual Live-Call Example Sentence
+  if (entry.exampleEn || entry.exampleEs) {
+    const exBox = el('section', 'example-call-box');
+    const exHead = el('div', 'example-call-head');
+    exHead.appendChild(el('h3', 'section-heading', 'Live-call phrasing example'));
+    const exBtns = el('div', 'example-call-actions');
+    if (entry.exampleEn) {
+      const btnEn = el('button', 'mini-action-btn', 'Listen EN');
+      btnEn.type = 'button';
+      btnEn.addEventListener('click', () => callbacks.onPlayText(entry.exampleEn!, 'en'));
+      exBtns.appendChild(btnEn);
+    }
+    if (entry.exampleEs) {
+      const btnEs = el('button', 'mini-action-btn primary', 'Listen ES');
+      btnEs.type = 'button';
+      btnEs.addEventListener('click', () => callbacks.onPlayText(entry.exampleEs!, 'es'));
+      exBtns.appendChild(btnEs);
+
+      const btnCp = el('button', 'mini-action-btn', 'Copy ES');
+      btnCp.type = 'button';
+      btnCp.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(entry.exampleEs!);
+          btnCp.textContent = 'Copied ✓';
+          setTimeout(() => {
+            btnCp.textContent = 'Copy ES';
+          }, 1300);
+        } catch {
+          btnCp.textContent = 'Copy ES';
+        }
+      });
+      exBtns.appendChild(btnCp);
+    }
+    exHead.appendChild(exBtns);
+    exBox.appendChild(exHead);
+
+    if (entry.exampleEn) {
+      const rowEn = el('div', 'example-line');
+      rowEn.appendChild(el('span', 'lang-tag en', 'EN'));
+      rowEn.appendChild(el('p', 'example-en-text', entry.exampleEn));
+      exBox.appendChild(rowEn);
+    }
+    if (entry.exampleEs) {
+      const rowEs = el('div', 'example-line');
+      rowEs.appendChild(el('span', 'lang-tag es', 'ES'));
+      rowEs.appendChild(el('p', 'example-es-text', entry.exampleEs));
+      exBox.appendChild(rowEs);
+    }
+    body.appendChild(exBox);
+  }
 
   // Patient-friendly Plain Summary (MedlinePlus)
   if (entry.plainSummary) {
@@ -558,4 +634,153 @@ export function renderRelatedGrid(
     frag.appendChild(btn);
   }
   gridEl.appendChild(frag);
+}
+
+export interface RenderPhrasesCallbacks {
+  onSelectDomain: (domain: CallDomain | 'all') => void;
+  onFilterChange: (q: string) => void;
+  onPlayText: (text: string, lang: 'en' | 'es') => void;
+  onClose: () => void;
+}
+
+export function renderPhrasesPanel(
+  container: HTMLElement,
+  activeDomain: CallDomain | 'all',
+  phrases: CallPhrase[],
+  filterQuery: string,
+  hasActiveEntry: boolean,
+  callbacks: RenderPhrasesCallbacks
+): void {
+  container.textContent = '';
+
+  const panel = el('article', 'detail-card phrases-panel');
+
+  // Header
+  const header = el('div', 'phrases-header');
+  const titleWrap = el('div');
+  const headingText =
+    activeDomain === 'all'
+      ? 'Live Call Quick Phrases — All Domains'
+      : `Live Call Phrases — ${CALL_DOMAIN_LABELS[activeDomain]}`;
+  titleWrap.appendChild(el('h2', 'phrases-title', headingText));
+  titleWrap.appendChild(
+    el(
+      'p',
+      'phrases-sub',
+      'Ready-to-use bilingual scripts for live phone & video interpreting. Start typing in the top search bar anytime to jump back to dictionary lookups.'
+    )
+  );
+
+  const backBtn = el('button', 'action-pill', hasActiveEntry ? '← Back to term' : 'Close');
+  backBtn.type = 'button';
+  backBtn.addEventListener('click', callbacks.onClose);
+
+  header.append(titleWrap, backBtn);
+  panel.appendChild(header);
+
+  // Domain pills + inline filter
+  const toolbar = el('div', 'phrases-toolbar');
+  const pillRow = el('div', 'phrases-domain-pills');
+
+  const allPill = el('button', activeDomain === 'all' ? 'phrase-domain-pill active' : 'phrase-domain-pill', 'All');
+  allPill.type = 'button';
+  allPill.addEventListener('click', () => callbacks.onSelectDomain('all'));
+  pillRow.appendChild(allPill);
+
+  for (const dm of CALL_DOMAINS) {
+    const btn = el(
+      'button',
+      activeDomain === dm ? 'phrase-domain-pill active' : 'phrase-domain-pill',
+      CALL_DOMAIN_SHORT_LABELS[dm]
+    );
+    btn.type = 'button';
+    btn.addEventListener('click', () => callbacks.onSelectDomain(dm));
+    pillRow.appendChild(btn);
+  }
+  toolbar.appendChild(pillRow);
+
+  const filterInput = el('input', 'phrase-filter-input') as HTMLInputElement;
+  filterInput.type = 'search';
+  filterInput.placeholder = 'Filter phrases in English or Spanish (e.g. "deductible", "fianza", "gas", "CPR", "Miranda")…';
+  filterInput.value = filterQuery;
+  filterInput.addEventListener('input', () => callbacks.onFilterChange(filterInput.value));
+  toolbar.appendChild(filterInput);
+
+  panel.appendChild(toolbar);
+
+  // Filtered phrase list
+  const q = filterQuery.trim().toLowerCase();
+  const filtered = phrases.filter((p) => {
+    if (activeDomain !== 'all' && p.domain !== activeDomain) return false;
+    if (!q) return true;
+    return (
+      p.en.toLowerCase().includes(q) ||
+      p.es.toLowerCase().includes(q) ||
+      p.tag.toLowerCase().includes(q) ||
+      CALL_DOMAIN_LABELS[p.domain].toLowerCase().includes(q)
+    );
+  });
+
+  const listWrap = el('div', 'phrases-list');
+  if (filtered.length === 0) {
+    const empty = el('div', 'empty-results');
+    empty.appendChild(el('h3', undefined, 'No matching phrases'));
+    empty.appendChild(el('p', undefined, 'Clear the phrase filter or switch to All domains.'));
+    listWrap.appendChild(empty);
+  } else {
+    const frag = document.createDocumentFragment();
+    for (const p of filtered) {
+      const card = el('div', 'phrase-card');
+
+      const top = el('div', 'phrase-card-top');
+      const tags = el('div', 'phrase-tags');
+      tags.appendChild(el('span', 'phrase-tag', p.tag));
+      if (activeDomain === 'all') {
+        tags.appendChild(el('span', `domain-pill domain-pill-${p.domain}`, CALL_DOMAIN_SHORT_LABELS[p.domain]));
+      }
+
+      const btns = el('div', 'example-call-actions');
+      const listenEn = el('button', 'mini-action-btn', 'Listen EN');
+      listenEn.type = 'button';
+      listenEn.addEventListener('click', () => callbacks.onPlayText(p.en, 'en'));
+
+      const listenEs = el('button', 'mini-action-btn primary', 'Listen ES');
+      listenEs.type = 'button';
+      listenEs.addEventListener('click', () => callbacks.onPlayText(p.es, 'es'));
+
+      const copyEs = el('button', 'mini-action-btn', 'Copy ES');
+      copyEs.type = 'button';
+      copyEs.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(p.es);
+          copyEs.textContent = 'Copied ✓';
+          setTimeout(() => {
+            copyEs.textContent = 'Copy ES';
+          }, 1300);
+        } catch {
+          copyEs.textContent = 'Copy ES';
+        }
+      });
+
+      btns.append(listenEn, listenEs, copyEs);
+      top.append(tags, btns);
+      card.appendChild(top);
+
+      const enRow = el('div', 'example-line');
+      enRow.appendChild(el('span', 'lang-tag en', 'EN'));
+      enRow.appendChild(el('p', 'example-en-text', p.en));
+      card.appendChild(enRow);
+
+      const esRow = el('div', 'example-line');
+      esRow.appendChild(el('span', 'lang-tag es', 'ES'));
+      esRow.appendChild(el('p', 'example-es-text', p.es));
+      card.appendChild(esRow);
+
+      frag.appendChild(card);
+    }
+    listWrap.appendChild(frag);
+  }
+
+  panel.appendChild(listWrap);
+  container.appendChild(panel);
 }

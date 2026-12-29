@@ -71,3 +71,75 @@ test('bidirectional Spanish search finds medical terms and returns Spanish count
   const cole = engine.search('colecistectomia', 'all', 5);
   assert.ok(cole.hits.slice(0, 3).some((h) => h.term.toLowerCase().includes('cholecystectomy')));
 });
+
+test('multi-domain mishearings across courts, insurance, utilities, welfare, and 911', () => {
+  const cases = [
+    ['suh peena', 'subpoena'],
+    ['in dite ment', 'indictment'],
+    ['a rayn ment', 'arraignment'],
+    ['sub ro gay shun', 'subrogation'],
+    ['turn a kit', 'tourniquet'],
+    ['lie heap', 'liheap'],
+    ['leen holder', 'lienholder']
+  ];
+  for (const [q, expected] of cases) {
+    const res = engine.search(q, 'all', 5);
+    assert.ok(
+      res.hits.some((h) => h.term.toLowerCase().includes(expected)),
+      `Expected "${expected}" in top 5 for "${q}", got: ${res.hits.map((h) => h.term).join(', ')}`
+    );
+  }
+});
+
+test('bidirectional Spanish search works across all seven interpreter call domains', () => {
+  const checks = [
+    ['desconexion', 'disconnection'],
+    ['deducible', 'deductible'],
+    ['perdida total', 'total loss'],
+    ['audiencia imparcial', 'fair hearing'],
+    ['lectura de cargos', 'arraignment'],
+    ['fianza', 'bail'],
+    ['torniquete', 'tourniquet'],
+    ['alta medica', 'hospital discharge']
+  ];
+  for (const [esQuery, expectedEn] of checks) {
+    const res = engine.search(esQuery, 'all', 5);
+    assert.ok(
+      res.hits.some((h) => h.term.toLowerCase().includes(expectedEn)),
+      `Expected "${expectedEn}" for Spanish "${esQuery}", got: ${res.hits.map((h) => h.term).join(', ')}`
+    );
+  }
+});
+
+test('Call Mode boosts domain-relevant hits while keeping cross-domain rescue open unless strict', () => {
+  const courtHearing = engine.search('hearing', 'all', 5, 0, 'court', false);
+  assert.equal(courtHearing.hits[0]?.term, 'Court Hearing');
+
+  const fairHearing = engine.search('hearing', 'all', 5, 0, 'welfare', false);
+  assert.equal(fairHearing.hits[0]?.term, 'Fair Hearing');
+
+  const autoClaim = engine.search('claim', 'all', 5, 0, 'auto_insurance', false);
+  assert.equal(autoClaim.hits[0]?.term, 'Auto Claim');
+
+  const healthClaim = engine.search('claim', 'all', 5, 0, 'health_insurance', false);
+  assert.equal(healthClaim.hits[0]?.term, 'Health Insurance Claim');
+
+  const utilNotice = engine.search('notice', 'all', 5, 0, 'utilities', false);
+  assert.equal(utilNotice.hits[0]?.term, 'Disconnection Notice');
+
+  const welfareNotice = engine.search('notice', 'all', 5, 0, 'welfare', false);
+  assert.equal(welfareNotice.hits[0]?.term, 'Notice of Action');
+
+  // Empty query in Utilities mode returns only utility-domain entries
+  const utilTop = engine.search('', 'all', 15, 0, 'utilities', false);
+  assert.ok(utilTop.hits.length >= 10);
+  assert.ok(utilTop.hits.every((h) => (h.domainMask & 2) !== 0));
+
+  // Cross-domain rescue in non-strict 911 mode still finds a medication like Metformin
+  const rescue = engine.search('metformin', 'all', 5, 0, 'emergency', false);
+  assert.ok(rescue.hits.some((h) => h.term.toLowerCase() === 'metformin'));
+
+  // Strict domain mode excludes out-of-domain terms
+  const strict = engine.search('metformin', 'all', 5, 0, 'utilities', true);
+  assert.equal(strict.hits.length, 0);
+});

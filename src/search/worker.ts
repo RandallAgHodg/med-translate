@@ -45,7 +45,14 @@ self.onmessage = (event: MessageEvent<WorkerInMessage>) => {
   }
 
   if (msg.type === 'search') {
-    const payload = engine.search(msg.query, msg.category, msg.limit, msg.queryId);
+    const payload = engine.search(
+      msg.query,
+      msg.category,
+      msg.limit,
+      msg.queryId,
+      msg.domain ?? 'all',
+      msg.strictDomain ?? false
+    );
     post({ type: 'results', payload });
     return;
   }

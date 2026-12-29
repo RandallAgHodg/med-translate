@@ -98,7 +98,17 @@ const interpreterCases = [
   { q: 'CABG', expect: 'cabg', desc: 'Surgical acronym' },
   { q: 'heart attack', expect: 'heart attack', desc: 'Plain-language multi-word synonym' },
   { q: 'high blood pressure', expect: 'high blood pressure', desc: 'Consumer phrase match' },
-  { q: 'hyperten', expect: 'hypertension', desc: 'Fast prefix lookup' }
+  { q: 'hyperten', expect: 'hypertension', desc: 'Fast prefix lookup' },
+  // Multi-domain OPI/VRI interpreter cases (Courts, Auto/Health Ins., Utilities, Welfare, 911)
+  { q: 'suh peena', expect: 'subpoena', desc: 'Misheard legal silent-b' },
+  { q: 'sub ro gay shun', expect: 'subrogation', desc: 'Misheard auto insurance term' },
+  { q: 'in dite ment', expect: 'indictment', desc: 'Misheard legal silent-c' },
+  { q: 'turn a kit', expect: 'tourniquet', desc: 'Misheard 911 trauma term' },
+  { q: 'lie heap', expect: 'liheap', desc: 'Misheard utility assistance acronym' },
+  { q: 'EOB', expect: 'eob', desc: 'Health insurance abbreviation' },
+  { q: 'SNAP', expect: 'snap', desc: 'Welfare program acronym' },
+  { q: 'desconexion', expect: 'disconnection', desc: 'Spanish utility lookup' },
+  { q: 'lectura de cargos', expect: 'arraignment', desc: 'Spanish court lookup' }
 ];
 
 console.log('Interpreter Accuracy Checks (Top-5 Hit Rate):');

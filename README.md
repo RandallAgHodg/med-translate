@@ -1,20 +1,26 @@
-# MedTranslate — Ultra-Fast Medical Dictionary for Interpreters
+# MedTranslate — Ultra-Fast Bilingual Reference for Live Interpreters
 
-Zero-framework vanilla TypeScript + Vite web app built for medical interpreters and translators who need sub-millisecond lookups, broken-down phonetic pronunciations, audio playback, and typo/mishearing-tolerant search — even offline on hospital Wi-Fi.
+Zero-framework vanilla TypeScript + Vite web app built for medical and OPI/VRI interpreters who need sub-millisecond English↔Spanish lookups, broken-down phonetic pronunciations, audio playback, live-call quick phrases, and typo/mishearing-tolerant search — even offline.
 
 ## Highlights
 
-- **52,000+ clinical entries** merged from authoritative public sources:
-  - **NCI Thesaurus (NCIt)** (CC BY 4.0) — clinical conditions, procedures, anatomy, drugs, devices
-  - **MedlinePlus Health Topics (NLM)** (Public Domain) — plain-language patient summaries & Spanish equivalents
-  - **NLM Clinical Tables (Conditions, Procedures, RxTerms / RxNorm)** (Public Domain) — frequency-ranked diagnoses, procedures, and generic/brand medications with dosage forms
-  - **Clinical Abbreviations & Acronyms** — curated hospital/pharmacy/ER abbreviations (`SOB`, `PRN`, `QID`, `NPO`, `CABG`, `CVA`, `PE`, etc.) plus promoted clinical acronyms
-- **Blazing-fast in-browser Web Worker search** (0.76 ms median, 2.00 ms p95 across 10,000 misspelled/prefix queries on all 52,000 entries):
-  - **Two-tier loading**: Tier-1 Core index (6,500 most common terms, ~369 KB gzipped) loads immediately; Tier-2 Full index (52,000 entries, ~3.3 MB gzipped) hydrates silently in the background.
-  - **Mishearing rescue**: Handles Greek/Latin silent letters and spoken splits (`"new monia"` → *Pneumonia*, `"sore eye a sis"` → *Psoriasis*, `"kole sis tectomy"` → *Cholecystectomy*, `"zero stomia"` → *Xerostomia*, `"an a fill axis"` → *Anaphylaxis*, `"elikwis"` → *Eliquis*).
+- **53,000+ bilingual entries across 7 live-call domains**:
+  - **Doctors, Clinics & Hospitals** — NCI Thesaurus (CC BY 4.0), MedlinePlus (Public Domain), NLM Conditions/Procedures/RxTerms, clinical abbreviations (`SOB`, `PRN`, `QID`, `NPO`, `CABG`, `CVA`, `PE`), plus hospital intake, discharge, scheduling, consent, pharmacy, and billing terms
+  - **Utility Companies** — electric, natural gas, water/sewer, telecom, billing, outages, shut-offs, reconnections, meters, pilot lights, gas leaks, `LIHEAP`, medical baseline
+  - **Health Care Insurance** — `HMO`, `PPO`, `EPO`, `EOB`, `COBRA`, `CHIP`, `COB`, deductible, copay, coinsurance, out-of-pocket maximum, prior authorization, formulary, appeals
+  - **Auto Insurance** — liability, bodily injury (`BI`), property damage (`PD`), collision, comprehensive, `UM`/`UIM`, `PIP`, `MedPay`, adjusters, total loss (`ACV`), subrogation, lienholder, `SR-22`, `VIN`
+  - **Welfare Agencies & Social Services** — `SNAP`, `EBT`, `WIC`, `TANF`, `SSI`, `SSDI`, Section 8, recertification, Notice of Action (`NOA`), fair hearings, overpayments, recoupment, sanctions, `CPS`/`APS`
+  - **Courts & Legal** — arraignment, bail, bond, plea, no contest, probation vs. parole, subpoena, summons, bench warrant, restraining order (`TRO`), eviction/unlawful detainer, custody, `FTA`, `ROR`, Miranda rights
+  - **911 Departments & Emergency Dispatch** — cross streets, unconscious/agonal breathing, CPR compressions, Heimlich, direct pressure, tourniquet, overdose/Narcan, domestic violence, armed suspect, entrapment, carbon monoxide, `EMS`/`EMT`/`GSW`/`MVA`/`DOA`
+- **Call Mode Switcher (`Alt+1`–`Alt+8`)**: Switch instantly to the active call type to browse top terms for that domain and prioritize ambiguous terms (`hearing`, `claim`, `notice`, `PD`, `PA`, `OOP`, `discharge`, `deductible`) while still keeping cross-domain lookups reachable (or toggle strict `Only [Domain]` filtering).
+- **Live Call Phrases Panel (`Alt+P`)**: Ready-to-read EN↔ES call scripts for all 7 call types with inline search, EN/ES audio playback, and one-click Spanish copy — without blocking the main search bar.
+- **Interpreter Notes & Live Examples**: Disambiguation callouts for false friends and high-stakes distinctions (e.g., *comprehensive ≠ full coverage*, *probation vs. parole*, *notary public ≠ abogado*, *delinquent ≠ delincuente*, *hospital discharge ≠ bodily discharge*) plus EN↔ES example sentences.
+- **Blazing-fast in-browser Web Worker search**:
+  - **Two-tier loading**: Tier-1 Core index (7,500 most common terms including all 7 curated call-domain glossaries) loads immediately; Tier-2 Full index (53,000 entries) hydrates silently in the background.
+  - **Mishearing rescue**: Handles silent letters and spoken splits across both medical and legal/insurance/utility terms (`"new monia"` → *Pneumonia*, `"suh peena"` → *Subpoena*, `"sub ro gay shun"` → *Subrogation*, `"in dite ment"` → *Indictment*, `"turn a kit"` → *Tourniquet*, `"lie heap"` → *LIHEAP*).
   - **Look-alike / Sound-alike (LASA) guard**: Surfaces phonetic and spelling neighbors directly in every entry card.
-- **Pronunciation Studio**: Syllable-by-syllable visual breakdown with stressed syllables highlighted, IPA transcription, Normal (1.0×) and Slow (0.68×) audio playback, voice selection, and ready-to-enable R2 MP3 audio playback.
-- **Keyboard-first**: `/` focus search, `↑`/`↓` navigate, `Ctrl+Space` play audio, `Ctrl+Shift+Space` play slowly, `Esc` clear.
+- **Pronunciation Studio**: Syllable-by-syllable visual breakdown with stressed syllables highlighted, IPA transcription, Normal (1.0×) and Slow (0.68×) English + Spanish audio playback, voice selection, and ready-to-enable R2 MP3 audio playback.
+- **Keyboard-first**: `/` focus search, `Alt+1`–`Alt+8` switch Call Mode, `Alt+P` toggle Call Phrases, `↑`/`↓` navigate, `Ctrl+Space` play audio, `Ctrl+Shift+Space` play slowly, `Esc` clear.
 - **Offline PWA**: Service Worker caches the app shell, indexes, and visited detail shards locally.
 
 ## Commands

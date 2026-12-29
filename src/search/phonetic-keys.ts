@@ -46,7 +46,21 @@ const SPOKEN_WORDS: Record<string, string> = {
   my: 'mi',
   by: 'bi',
   tie: 'ti',
-  thy: 'ti'
+  thy: 'ti',
+  suh: 'su',
+  peena: 'pina',
+  dite: 'dit',
+  rayn: 'ran',
+  leen: 'lin',
+  lean: 'lin',
+  lie: 'li',
+  heap: 'hip',
+  vwahr: 'fwar',
+  vwar: 'fwar',
+  deer: 'dir',
+  crow: 'kro',
+  turn: 'turn',
+  shun: 'shun'
 };
 
 function stripAccents(s: string): string {
@@ -88,10 +102,20 @@ export function medicalPhoneticNorm(raw: string): string {
     s = SPOKEN_WORDS[s] ?? s;
   }
 
-  // Greek / Latin / Medical silent letters & digraphs
+  // Greek / Latin / Medical / Legal silent letters & digraphs
   if (s.includes('asthma')) s = s.replace(/asthma/g, 'azma');
   if (s.includes('pneum')) s = s.replace(/pneum/g, 'num');
   if (s.includes('pn')) s = s.replace(/pn/g, 'n');
+  if (s.includes('subpoen')) s = s.replace(/subpoen/g, 'supin');
+  if (s.includes('indict')) s = s.replace(/indict/g, 'indit');
+  if (s.includes('arraign')) s = s.replace(/arraign/g, 'aran');
+  if (s.includes('voirdire')) s = s.replace(/voirdire/g, 'fwardir');
+  if (s.includes('quet')) s = s.replace(/quet/g, 'ket');
+  if (s.includes('lien')) s = s.replace(/lien/g, 'lin');
+  if (s.includes('bailiff')) s = s.replace(/bailiff/g, 'balif');
+  if (s.includes('mortgage')) s = s.replace(/mortgage/g, 'morgaj');
+  if (s.includes('escrow')) s = s.replace(/escrow/g, 'eskro');
+  if (s.includes('liheap')) s = s.replace(/liheap/g, 'lihip');
   if (s.charCodeAt(0) === 112) {
     // 'p'
     if (s.startsWith('ps')) s = 's' + s.slice(2);
